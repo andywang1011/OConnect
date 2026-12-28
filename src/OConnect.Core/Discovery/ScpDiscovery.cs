@@ -92,6 +92,13 @@ public sealed class ScpDiscovery : IDisposable
     private int _tcpProbeActive;
     private long _lastTcpProbeLimitLogTicks;
 
+    /// <summary>
+    /// 当前是否已经通过正常路径连上手机（主通道 / ODMF / DataBus 任一活动）。
+    /// 已连接时不需要再发 SENSELESS 探测，也不该提示「已连发 N 轮仍无 ACK」——
+    /// 无感连接的用途是“让手机主动连过来”，已经连上就没必要再催。
+    /// </summary>
+    public Func<bool>? IsPeerConnected { get; set; }
+
     /// <summary>是否周期性主动发 ANNOUNCE（默认开）。</summary>
     /// <remarks>
     /// 原来只「应答 QUERY」不发 ANNOUNCE：手机一旦不回 QUERY，我们就永远不被看见。
@@ -1208,7 +1215,23 @@ public sealed class ScpDiscovery : IDisposable
             // SENSELESS 探测：让手机主动连过来（官方无感连接的触发器）。
             // 判定用「两个来源都空才跳过」—— 跨网段时 _peerEndpoints 恒空，但设备列表里
             // 已经有手机地址（_senselessTargets），这时候必须照发。
-            if (!_senselessAckSeen && (!_peerEndpoints.IsEmpty || !_senselessTargets.IsEmpty))
+            var alreadyConnected = false;
+            try
+            {
+                alreadyConnected = IsPeerConnected?.Invoke() == true;
+            }
+            catch
+            {
+                // 状态查询失败不影响 ANNOUNCE；按未连接处理
+            }
+
+            if (alreadyConnected)
+            {
+                // 已经连上了：停止探测并清零计数，避免 6/30 轮后仍弹出「请打开无感连接」的 WARN。
+                _senselessRounds = 0;
+                _lastSenselessAttemptUtc = default;
+            }
+            else if (!_senselessAckSeen && (!_peerEndpoints.IsEmpty || !_senselessTargets.IsEmpty))
             {
                 // 前 30 轮按正常间隔发；仍无 ACK 就降到 5 分钟一次。
                 // 手机侧开关没开/账号不一致时，10s 一轮只会稳定刷日志，不会再变通。

@@ -449,6 +449,10 @@ public sealed class DeviceDiscoveryService : IAsyncDisposable
                 // 必须应答：手机「添加新设备」是在等 ANNOUNCE，不应答它永远搜不到我们。
                 // 应答里带 CSP=10152，手机会连过来；OnetChannel 负责接住并记录。
                 RespondToQueries = true,
+                // 已通过主通道 / ODMF / DataBus 连上手机时不再发 SENSELESS、不再提示无 ACK。
+                IsPeerConnected = () => (Onet?.HasActivePeer ?? false)
+                                       || (Odmf?.HasLivePairedSession ?? false)
+                                       || (DataBus?.HasActivePeer ?? false),
             };
 
             _scp.Log += (_, message) =>

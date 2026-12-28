@@ -873,14 +873,12 @@ public static class DataBusProtocol
             return false;
         }
 
-        // 真机实测的明文长这样（前面还有 DBR 二进制头 `DwH(* …`）：
-        //   {"dbs_msg_encrypt":true,…,"dbs_msg_payload":"{\"key\":\"clipboard_data\",\"type\":0,
-        //     \"value\":\"{\\\"crossdeviceClipboardVersion\\\":\\\"1000\\\",\\\"data\\\":{\\\"text\\\":
-        //     {\\\"content\\\":\\\"aaa\\\",\\\"encoding\\\":\\\"UTF-8\\\"}},\\\"source\\\":\\\"phone\\\"}\"}"}
-        // 也就是**三层**：外层 DBS → dbs_msg_payload(字符串) → value(字符串) → bean → data.text.content。
-        // 老实现只按「最后一个 { 前面那个 {」去 LastIndexOf，命中的是外层对象，必然解析失败。
-        var start = raw.IndexOf('{');
-        if (start >= 0 && TryClipboardFromJson(raw[start..], out text, 0))
+        // [!!!] 和通知帧同样的坑：明文前面有 58B 二进制头，头部任意字节都可能恰好是 '{'。
+        //   旧实现 `raw.IndexOf('{')` 会从乱码里的 '{' 开始，后面三层 JSON 全都解析失败，
+        //   于是「帧收到了、解密了、剪贴板没反应」。统一用 TrimToJsonObject 的候选扫描，
+        //   它会跳过不合法候选，直到找到真正能 JsonDocument.Parse 的外层对象。
+        var outerJson = TrimToJsonObject(raw);
+        if (outerJson is not null && TryClipboardFromJson(outerJson, out text, 0))
         {
             return true;
         }
@@ -889,19 +887,17 @@ public static class DataBusProtocol
         if (raw.IndexOf("\\\"", StringComparison.Ordinal) >= 0)
         {
             var flat = raw.Replace("\\\"", "\"");
-            var flatStart = flat.IndexOf('{');
-            if (flatStart >= 0 && TryClipboardFromJson(flat[flatStart..], out text, 0))
+            var flatJson = TrimToJsonObject(flat);
+            if (flatJson is not null && TryClipboardFromJson(flatJson, out text, 0))
             {
                 return true;
             }
 
-            var flatCut = flatStart >= 0 ? flatStart : 0;
-            return TryExtractContentFallback(flat[flatCut..], out text);
+            return TryExtractContentFallback(flatJson ?? flat, out text);
         }
 
         // 兜底：外层 JSON 被 DBR 头破坏或截断，直接在原文里找 content 字段。
-        var rawCut = start >= 0 ? start : 0;
-        return TryExtractContentFallback(raw[rawCut..], out text);
+        return outerJson is not null && TryExtractContentFallback(outerJson, out text);
     }
 
     /// <summary>
@@ -1688,15 +1684,57 @@ public static class DataBusProtocol
         return null;
     }
 
-    /// <summary>把一个字符串里第一个 <c>{</c> 到配对的 <c>}</c> 截出来（跳过字符串里的花括号）。</summary>
-    private static string? TrimToJsonObject(string text)
+    /// <summary>
+    /// 从字符串里截出第一个**合法**的 JSON 对象（跳过字符串里的花括号）。
+    ///
+    /// <para>[!] 通知帧明文前面带 58B 二进制头，头部任意字节都可能是 <c>0x7B</c>（'{'）或
+    /// <c>0x7D</c>（'}'）。旧实现只看第一个 <c>{</c>：一旦二进制头里出现 '{'，就会从乱码开始
+    /// 截取，配不平或截出非法 JSON，最终把整条通知判成「没解出条目」。这里改为逐个尝试候选
+    /// <c>{</c>，并且用 <see cref="JsonDocument"/> 校验，直到找到真正的 JSON 对象。</para>
+    /// </summary>
+    private static string? TrimToJsonObject(string? text)
     {
-        var start = text.IndexOf('{');
-        if (start < 0)
+        if (string.IsNullOrEmpty(text))
         {
             return null;
         }
 
+        var search = 0;
+        while (search < text.Length)
+        {
+            var start = text.IndexOf('{', search);
+            if (start < 0)
+            {
+                return null;
+            }
+
+            var end = FindJsonObjectEnd(text, start);
+            if (end > start)
+            {
+                var candidate = text[start..(end + 1)];
+                try
+                {
+                    using var doc = JsonDocument.Parse(candidate);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        return candidate;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // 二进制头里的 '{' 配出来的伪对象，继续往后找真正的 JSON 起点。
+                }
+            }
+
+            search = start + 1;
+        }
+
+        return null;
+    }
+
+    /// <summary>从 <paramref name="start"/> 的 <c>{</c> 起找配对的 <c>}</c>，返回其下标；找不到返回 -1。</summary>
+    private static int FindJsonObjectEnd(string text, int start)
+    {
         var depth = 0;
         var inString = false;
         var escape = false;
@@ -1735,14 +1773,14 @@ public static class DataBusProtocol
                     depth--;
                     if (depth == 0)
                     {
-                        return text[start..(i + 1)];
+                        return i;
                     }
 
                     break;
             }
         }
 
-        return null;
+        return -1;
     }
 
     /// <summary>在一个合法 JSON 对象里取字符串字段（大小写不敏感）；不是字符串/取不到返回 null。</summary>

@@ -3215,11 +3215,19 @@ public sealed class OnetChannel : IDisposable
             && DataBusProtocol.TryExtractClipboardText(text, out var remoteCl)
             && remoteCl.Length > 0)
         {
+            Breadcrumbs.Mark("clip.hit", $"{remoteCl.Length}字");
             // 手机剪贴板走这条：密文解出 → clipboard_data → 写本机剪贴板。
             _log.Info("ONet", $"[CLIP] 从密文解出手机剪贴板（{peer}，{frameLength}B，{remoteCl.Length} 字，{via}）："
                               + LogSensitive.Text(Truncate(remoteCl.Replace("\r", " ").Replace("\n", " "), 120)));
             RemoteClipboardTextReceived?.Invoke(remoteCl);
             return;
+        }
+
+        if (ClipboardSyncEnabled && text.Contains("clipboard_data", StringComparison.Ordinal))
+        {
+            // 帧里明确带 clipboard_data 却没解出 content —— 留一条 Warn，日志级别 Warn 也能看见。
+            Breadcrumbs.Mark("clip.miss", $"{frameLength}B");
+            _log.Warn("CLIP", $"[CLIP] 收到 clipboard_data 但未解出文本（{peer}，{frameLength}B，{via}）");
         }
 
         // ── 手机应用列表（应用投屏的素材来源）────────────────────────────────

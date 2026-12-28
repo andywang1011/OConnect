@@ -129,7 +129,11 @@ public sealed class EarbudsHost
     }
 
     /// <summary>接上次连接的耳机（面板第一次打开时调一次；没有记录就什么都不做）。</summary>
-    public void TryConnectLast()
+    /// <param name="onlyWhenConnected">
+    /// true = 仅在系统已检测到这副耳机处于已连接状态时才建 RFCOMM（面板首开自动回连用，
+    /// 避免耳机不在身边时空等 5s 报 WSA 10060）；false = 用户手动「重新连接」时直接尝试。
+    /// </param>
+    public void TryConnectLast(bool onlyWhenConnected = true)
     {
         if (Hub.Info is not null)
         {
@@ -153,6 +157,29 @@ public sealed class EarbudsHost
         if (vendor == Vendor.Unknown)
         {
             return;
+        }
+
+        if (onlyWhenConnected)
+        {
+            // [!!!] 不要直接对「上次记录」建 RFCOMM：上次设备不在身边/耳机已放进充电盒时，
+            //   Windows 的蓝牙 connect 会空等约 5s 再抛 WSA 10060，日志里留下一条吓人的
+            //   「RFCOMM 连接失败」，面板首开也被拖慢。先看系统当前是否真的已连上这副耳机；
+            //   没连上就跳过自动回连（用户仍可在「选择设备」里手动发起）。
+            var plainMac = new string(mac.Where(char.IsLetterOrDigit).ToArray());
+            try
+            {
+                var connected = BluetoothEnumerator.ListConnectedEarbuds();
+                if (!connected.Any(d => string.Equals(d.PlainMac, plainMac, StringComparison.OrdinalIgnoreCase)))
+                {
+                    AppLog.Runtime("[earbuds] 上次设备当前未处于已连接状态，跳过自动回连");
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Runtime($"[earbuds] 回连前查询蓝牙连接状态失败，跳过此次自动回连：{ex.Message}");
+                return;
+            }
         }
 
         AppLog.Runtime($"[earbuds] 回连上次设备：{LogSensitive.Text(name)}（{LogSensitive.Text(mac)}）");

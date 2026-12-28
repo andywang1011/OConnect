@@ -14,7 +14,7 @@ public enum LogLevel
 
 public sealed record LogEntry(DateTimeOffset Timestamp, LogLevel Level, string Category, string Message)
 {
-    public string TimeText => Timestamp.ToLocalTime().ToString("HH:mm:ss");
+    public string TimeText => Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
 
     public string Line =>
         $"{Timestamp.ToLocalTime():yyyy-MM-dd HH:mm:ss.fff} [{Level.ToString().ToUpperInvariant(),-5}] [{Category}] {Message}";

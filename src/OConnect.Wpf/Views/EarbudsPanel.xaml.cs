@@ -509,7 +509,7 @@ public partial class EarbudsPanel : UserControl
     // ------------------------------------------------------------------ //
     private void OnConnectLast(object sender, RoutedEventArgs e)
     {
-        _host.TryConnectLast();
+        _host.TryConnectLast(onlyWhenConnected: false);
 
         var info = Hub.Info;
         if (info is not null)
