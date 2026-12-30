@@ -554,7 +554,7 @@ public partial class QuickPanelWindow : Window
     }
 
     // ------------------------------------------------------------------ //
-    private void OnHeaderMouseDown(object sender, MouseButtonEventArgs e)
+    private void OnHeaderMouseDown(object? sender, MouseButtonEventArgs e)
     {
         if (e.ButtonState != MouseButtonState.Pressed)
         {

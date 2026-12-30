@@ -13,6 +13,9 @@
     <!-- COM 互操作（音量控制）在 Windows 上直接可用，无需额外包 -->
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <EnableComHosting>false</EnableComHosting>
+    <!-- Core 保持 net10.0 跨平台 TFM，但注册表/DPAPI/COM 调用只面向 Windows 桌面场景；
+         Wpf 宿主已在 Directory.Build.targets 声明最低系统版本，此处不再重复报 CA1416。 -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

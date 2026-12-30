@@ -12,6 +12,9 @@ using System.Threading.Tasks;
 using OConnect.Core.Cast;
 using OConnect.Core.Infrastructure;
 
+// 保留 const 调试开关（LogSensitive.Enabled 在 Release 折叠为不可达代码），需要时单行启用。
+#pragma warning disable CS0162
+
 namespace OConnect.Core.Net;
 
 /// <summary>
@@ -1969,7 +1972,7 @@ public sealed class OnetChannel : IDisposable
                         {
                             using var probe = CancellationTokenSource.CreateLinkedTokenSource(ct);
                             probe.CancelAfter(TimeSpan.FromMilliseconds(probeMs));
-                            read = await stream.ReadAsync(buffer.AsMemory(), probe.Token).ConfigureAwait(false);
+                            read = await stream!.ReadAsync(buffer.AsMemory(), probe.Token).ConfigureAwait(false);
                         }
                         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                         {
@@ -1988,12 +1991,12 @@ public sealed class OnetChannel : IDisposable
                             if (IsDataBusChannel)
                             {
                                 dataChannel = true;
-                                await SendPdOfferAsync(stream, ct).ConfigureAwait(false);
+                                await SendPdOfferAsync(stream!, ct).ConfigureAwait(false);
                                 _log.Info("ONet", $"数据通道（{peer}，对端 {scp.PeerDeviceId ?? _peerDeviceId ?? "?"}）："
                                                   + $"已发 PD OFFER（{BuildPdOfferPayload(BuildPeerId(LocalDeviceId), CurrentName).Length}B, version=2, name={CurrentName}）");
                             }
 
-                            read = await stream.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
+                            read = await stream!.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
                         }
                     }
                     else
@@ -2006,7 +2009,7 @@ public sealed class OnetChannel : IDisposable
                             idle.CancelAfter(TimeSpan.FromSeconds(12));
                             try
                             {
-                                read = await stream.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
+                                read = await stream!.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
                             }
                             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                             {
@@ -2045,7 +2048,7 @@ public sealed class OnetChannel : IDisposable
                             idle.CancelAfter(TimeSpan.FromSeconds(DataBusIdleTimeoutSeconds));
                             try
                             {
-                                read = await stream.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
+                                read = await stream!.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
                             }
                             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                             {
@@ -2056,7 +2059,7 @@ public sealed class OnetChannel : IDisposable
                         }
                         else
                         {
-                            read = await stream.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
+                            read = await stream!.ReadAsync(buffer.AsMemory(), ct).ConfigureAwait(false);
                         }
                     }
 
@@ -5528,7 +5531,7 @@ public sealed class OnetChannel : IDisposable
             // 顺手摘掉「配对超过 20s 且一条媒体面都没连上」的陈旧连接：它们留在表里会让
             // HasLivePairedSession 恒真，下次用户点投屏会被挡死（真机 22:4x「第二次点不动」）。
             // 正在投屏的那一轮必定有 Peer connected，不会被误摘（见 PruneStalePairedSessions）。
-            if (Odmf.HasLivePairedSession)
+            if (Odmf!.HasLivePairedSession)
             {
                 var pruned = Odmf.PruneStalePairedSessions(TimeSpan.FromSeconds(20));
                 if (pruned > 0)
@@ -8072,7 +8075,7 @@ public sealed class OnetChannel : IDisposable
         //   结论：**大帧必答，小帧不答**（门④）。这条分界线取代了原来「用户是否关过窗」的判据。
 
         // recentlyStopped：关窗后 ~2s 内 7236 还在拆（HasLivePairedSession 仍真）。
-        var recentlyStopped = Odmf.UserStopUtc != default
+        var recentlyStopped = Odmf!.UserStopUtc != default
             && DateTime.UtcNow - Odmf.UserStopUtc < TimeSpan.FromSeconds(10);
 
         // [!!!] 重放识别（2026-11-05；2026-11-06 13:5x 改出口）：手机在 DataBus 一通时就把积压的

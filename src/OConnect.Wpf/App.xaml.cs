@@ -312,7 +312,7 @@ public partial class App : Application
                     }
                     catch (Exception ex)
                     {
-                        _host.Log.Exception("Drop", ex, "弹出投放窗失败");
+                        _host?.Log.Exception("Drop", ex, "弹出投放窗失败");
                     }
                 });
             };
@@ -330,14 +330,14 @@ public partial class App : Application
             };
 
             _dropWatcher.Start(Dispatcher);
-            _host.Log.Info("Drop", "任务栏拖放热点已挂上（左键拖到右下角会弹投放窗）");
+            _host?.Log.Info("Drop", "任务栏拖放热点已挂上（左键拖到右下角会弹投放窗）");
 
             // 先建实例并订阅 FilesDropped：托盘菜单叫出来的窗口也要能真正发文件
             _ = EnsureSendDropWindow();
         }
         catch (Exception ex)
         {
-            _host.Log.Exception("Drop", ex, "挂拖放热点失败（拖拽投放不可用）");
+            _host?.Log.Exception("Drop", ex, "挂拖放热点失败（拖拽投放不可用）");
         }
     }
 
@@ -355,6 +355,11 @@ public partial class App : Application
     /// <summary>投放展开时的目标设备：DataBus 会话那台优先（上传本来就靠 46999 会话）。</summary>
     private OConnect.Core.Models.DeviceInfo? ResolveDropDevice()
     {
+        if (_host is null)
+        {
+            return null;
+        }
+
         var peerIp = _host.DataBus.PeerIp;
         var all = _host.Devices.All;
 
@@ -373,6 +378,11 @@ public partial class App : Application
     /// <summary>投放窗放下的文件：挨个进上传队列，目标 = 手机 Download/Share。</summary>
     private void OnSendFilesDropped(IReadOnlyList<string> paths)
     {
+        if (_host is null)
+        {
+            return;
+        }
+
         var device = ResolveDropDevice();
         if (device is null)
         {

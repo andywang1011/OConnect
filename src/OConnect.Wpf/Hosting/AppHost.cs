@@ -14,6 +14,9 @@ using OConnect.Core.Tools;
 using OConnect.Core.Transfer;
 using OConnect.Wpf.Views;
 
+// 保留 const 拨号策略开关 TrustedPeerUsbLinkTypeEnabled（Release 折叠为不可达代码）。
+#pragma warning disable CS0162
+
 namespace OConnect.Wpf.Hosting;
 
 /// <summary>

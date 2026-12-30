@@ -126,7 +126,7 @@ public sealed class CastSessionHost : IDisposable
             _closedRound = -1;
         }
 
-        CastFfmpegDecoder decoder;
+        CastFfmpegDecoder? decoder;
         lock (_gate)
         {
             if (_disposed)

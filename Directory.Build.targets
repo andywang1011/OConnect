@@ -1,0 +1,11 @@
+<Project>
+  <!--
+    .NET 10 SDK 的 Microsoft.NET.TargetFrameworkInference.targets 会按 net10.0-windows
+    把 TargetPlatformVersion 推断为 7.0，导致所有 Win10+ API 触发 CA1416。
+    这里在 SDK targets 之后抬高到项目 README 要求的最低系统版本（Windows 10 2004 / 19041）。
+  -->
+  <PropertyGroup Condition="'$(TargetPlatformIdentifier)' == 'Windows'">
+    <TargetPlatformVersion>10.0.19041.0</TargetPlatformVersion>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+</Project>

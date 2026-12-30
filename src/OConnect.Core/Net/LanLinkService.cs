@@ -5,6 +5,9 @@ using System.Text.Json;
 using OConnect.Core.Infrastructure;
 using OConnect.Core.Models;
 
+// 保留 const 功能总开关 FeatureEnabled（Release 折叠为不可达代码），需要时单行启用。
+#pragma warning disable CS0162
+
 namespace OConnect.Core.Net;
 
 /// <summary>

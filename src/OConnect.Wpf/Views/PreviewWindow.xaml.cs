@@ -205,7 +205,7 @@ public partial class PreviewWindow : Window
             {
                 var sourcePath = source.Path;
                 var sourceBytes = source.Bytes;
-                var (bitmap, capped, _) = await Task.Run(() =>
+                var (bitmap, capped, _) = await Task.Run<(BitmapSource?, bool, string?)>(() =>
                 {
                     try
                     {

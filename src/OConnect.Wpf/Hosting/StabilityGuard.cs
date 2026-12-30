@@ -57,7 +57,9 @@ public static class StabilityGuard
 
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
-            log.Exception("Crash", e.ExceptionObject as Exception, "非 UI 线程未处理异常");
+            log.Exception("Crash", e.ExceptionObject as Exception
+                                   ?? new InvalidOperationException("非 Exception 类型的未处理异常"),
+                "非 UI 线程未处理异常");
             log.Flush();
 
             // 非 UI 线程异常在 .NET 里本来就会终止进程；这里直接硬退，
