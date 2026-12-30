@@ -225,8 +225,10 @@ public sealed class DeviceDiscoveryService : IAsyncDisposable
         _rejectedUntil.TryRemove(device.Address, out _);
         _nextConnectAt.TryRemove(device.Address, out _);
 
-        _log.Info("Discovery", $"立刻重拨 {device.Address}:{device.Port}（{reason ?? "会话重建"}）");
-        KickAutoConnect(device.Address, device.Port, device.Id, reason ?? "会话重建", manual: true);
+        // 手机固定拨 ONet 控制口 10152；手动记录里保存的可能是 PC 的 LanPort（47600）。
+        var dialPort = device.IsPhone ? OnetChannel.DefaultPort : device.Port;
+        _log.Info("Discovery", $"立刻重拨 {device.Address}:{dialPort}（{reason ?? "会话重建"}）");
+        KickAutoConnect(device.Address, dialPort, device.Id, reason ?? "会话重建", manual: true);
     }
 
     private MdnsListener? _mdns;
@@ -782,6 +784,10 @@ public sealed class DeviceDiscoveryService : IAsyncDisposable
         // 无感连接模式下照常由 PC 主动拨号（手机端不支持主动回连），有感连接模式下会被开关拦掉。
         KickAutoConnect(address, observation.DataPort, observation.DeviceId, "SENSELESS-ACK");
     }
+
+    /// <summary>供 App 层对已信任设备发起主动连接（复用信任闸门、退避与并发节流）。</summary>
+    public void ConnectTrusted(string address, int port, string? deviceId = null, string? reason = null)
+        => KickAutoConnect(address, port, deviceId, reason);
 
     /// <summary>踢一次主动连接（不阻塞发现线程）。</summary>
     private void KickAutoConnect(string address, int port, string? deviceId = null, string? reason = null, bool manual = false)

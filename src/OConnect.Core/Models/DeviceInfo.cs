@@ -110,6 +110,7 @@ public sealed class DeviceInfo : ObservableObject
             {
                 OnPropertyChanged(nameof(EndpointText));
                 // CanConnect / NeedPhoneAction 依赖 SupportsLanHttp / CanDialOnet，而它们看 Port
+                OnPropertyChanged(nameof(CanDialOnet));
                 OnPropertyChanged(nameof(CanConnect));
                 OnPropertyChanged(nameof(NeedPhoneAction));
             }
@@ -139,6 +140,7 @@ public sealed class DeviceInfo : ObservableObject
                 OnPropertyChanged(nameof(IsConnected));
                 OnPropertyChanged(nameof(IsOnline));
                 OnPropertyChanged(nameof(ConnectionSummary));
+                OnPropertyChanged(nameof(CanDialOnet));
                 OnPropertyChanged(nameof(CanConnect));
                 OnPropertyChanged(nameof(NeedPhoneAction));
             }
@@ -227,6 +229,23 @@ public sealed class DeviceInfo : ObservableObject
         set => SetProperty(ref _osVersion, value);
     }
 
+    /// <summary>运行时信任标记（由信任名单按地址映射，不持久化）：手动设备据此获得主动拨号能力。</summary>
+    private bool _isTrusted;
+
+    public bool IsTrusted
+    {
+        get => _isTrusted;
+        set
+        {
+            if (SetProperty(ref _isTrusted, value))
+            {
+                OnPropertyChanged(nameof(CanDialOnet));
+                OnPropertyChanged(nameof(CanConnect));
+                OnPropertyChanged(nameof(NeedPhoneAction));
+            }
+        }
+    }
+
     /// <summary>mDNS 服务类型（诊断用，例如 _http._tcp）。</summary>
     public string ServiceType { get; set; } = string.Empty;
 
@@ -250,11 +269,13 @@ public sealed class DeviceInfo : ObservableObject
 
     /// <summary>
     /// 是否为可由 PC 主动拨号的 ONet/SCP 手机设备（10152 是 ONet 控制口，不是 LAN HTTP）。
+    /// 已信任的手机即使手动记录里保存的是 LanPort，也允许主动拨 10152。
     /// </summary>
     public bool CanDialOnet =>
         Port > 0
         && (Port == 10152
-            || string.Equals(ServiceType, "scp.device", StringComparison.OrdinalIgnoreCase));
+            || string.Equals(ServiceType, "scp.device", StringComparison.OrdinalIgnoreCase)
+            || (IsTrusted && IsPhone));
 
     /// <summary>
     /// 这一行该不该显示「连接」按钮：能由我们拨过去（LAN HTTP 或 ONet/SCP 10152）**且**当前没连上。

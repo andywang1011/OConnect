@@ -372,6 +372,14 @@ public sealed class DeviceListViewModel : ObservableObject
             .ThenBy(d => d.DisplayName, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
 
+        // 把信任名单按地址映射到设备：已信任的手动手机记录也要显示「连接」而非「等待手机发起」
+        var trustedEntries = _host.Trusted.All;
+        foreach (var device in wanted)
+        {
+            device.IsTrusted = trustedEntries.Any(e =>
+                e.IsTrusted && PeerAddress.Same(e.Address, device.Address));
+        }
+
         // 只补差不动整体：直接 Clear+Add 会让滚动位置和选中态每次都重置
         for (var i = Devices.Count - 1; i >= 0; i--)
         {

@@ -1232,8 +1232,7 @@ public sealed class AppHost : IAsyncDisposable
     private bool IsTrustedPeerForAutoConnect(string rawAddress, string? reportedDeviceId)
     {
         var address = PeerAddress.Normalize(rawAddress);
-        var device = Devices.FindByAddress(address);
-        var deviceId = ExtractPdid(reportedDeviceId) ?? ExtractPdid(device?.Id);
+        var deviceId = ResolveTrustedDeviceId(address, reportedDeviceId);
         return IsTrustedPeer(deviceId, address);
     }
 
@@ -1264,7 +1263,7 @@ public sealed class AppHost : IAsyncDisposable
     {
         var address = PeerAddress.Normalize(rawAddress);
         var device = Devices.FindByAddress(address);
-        var deviceId = ExtractPdid(reportedDeviceId) ?? ExtractPdid(device?.Id);
+        var deviceId = ResolveTrustedDeviceId(address, reportedDeviceId);
         if (deviceId is null)
         {
             Log.Debug("Trust", $"自动连接 {address} 拿不到稳定设备 id，暂不自动确认/拨号");
@@ -1665,6 +1664,55 @@ public sealed class AppHost : IAsyncDisposable
 
         var id = deviceId.StartsWith("scp-", StringComparison.OrdinalIgnoreCase) ? deviceId[4..] : deviceId;
         return id.Length is >= 8 and <= 32 && id.All(Uri.IsHexDigit) ? id.ToUpperInvariant() : null;
+    }
+
+    /// <summary>
+    /// 解析信任判断用的 PDID：优先取对端自报或设备库 Id；
+    /// 手动添加的手机只有 IP、没有 scp-&lt;hex&gt; Id 时，从已信任名单按地址找回 PDID。
+    /// 仍要求「PDID + 地址」同时命中信任表，不放宽身份校验。
+    /// </summary>
+    private string? ResolveTrustedDeviceId(string address, string? reportedDeviceId)
+    {
+        var device = Devices.FindByAddress(address);
+        var id = ExtractPdid(reportedDeviceId) ?? ExtractPdid(device?.Id);
+        if (id is not null)
+        {
+            return id;
+        }
+
+        var trusted = Trusted.All.FirstOrDefault(e => e.IsTrusted && PeerAddress.Same(e.Address, address));
+        return ExtractPdid(trusted?.DeviceId);
+    }
+
+    /// <summary>
+    /// 启动后对已信任设备主动发起 ONet 拨号：跨网段时手机的 UDP 广播到不了 PC，
+    /// 只靠发现回调触发自动连接会一直停在「等待手机发起」。
+    /// 拨号仍走 Discovery 的信任闸门、退避与并发节流，有感连接模式下不执行。
+    /// </summary>
+    private void ConnectTrustedDevicesOnStart()
+    {
+        if (!IsSenselessConnectionMode)
+        {
+            return;
+        }
+
+        foreach (var entry in Trusted.All)
+        {
+            if (!entry.IsTrusted || string.IsNullOrWhiteSpace(entry.Address))
+            {
+                continue;
+            }
+
+            try
+            {
+                Log.Info("Discovery", $"启动后主动连接已信任设备 {entry.Address}:{OnetChannel.DefaultPort}（{entry.Name}）");
+                Discovery.ConnectTrusted(entry.Address, OnetChannel.DefaultPort, entry.DeviceId, "启动后主动连接已信任设备");
+            }
+            catch (Exception ex)
+            {
+                Log.Exception("Discovery", ex, $"启动后主动连接 {entry.Address} 失败");
+            }
+        }
     }
 
     private void QueuePhoneNotification(NotificationItem item)
@@ -2678,6 +2726,8 @@ public sealed class AppHost : IAsyncDisposable
             {
                 Log.Exception("Discovery", ex, "启动设备发现失败");
             }
+
+            ConnectTrustedDevicesOnStart();
         }
     }
 
