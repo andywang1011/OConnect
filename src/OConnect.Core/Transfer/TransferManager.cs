@@ -61,6 +61,14 @@ public sealed class TransferManager : IAsyncDisposable
     /// </summary>
     public Func<TransferTask, CancellationToken, Task>? OfficialUploadHandler { get; set; }
 
+    /// <summary>
+    /// 设备是否应走手机官方 OShare 通道的补充判据（由 WPF 宿主接线）。
+    /// 跨网段时设备库里可能只有手动记录，厂商/型号为空导致 <see cref="DeviceInfo.IsPhone"/> 为 false；
+    /// 只要 DataBus 46999 的对端 IP 与该设备相同，就按手机处理，避免上传被送进
+    /// <c>{device.BaseUrl}/api/upload</c> 这条手机根本不存在的局域网 HTTP 分支。
+    /// </summary>
+    public Func<string, bool>? IsOfficialTransferDevice { get; set; }
+
     public int ActiveCount
     {
         get
@@ -75,13 +83,14 @@ public sealed class TransferManager : IAsyncDisposable
     public TransferTask EnqueueUpload(DeviceInfo device, string localPath, string remoteDir = "")
     {
         var info = new FileInfo(localPath);
+        var official = device.IsPhone || (IsOfficialTransferDevice?.Invoke(device.Address) ?? false);
         var task = new TransferTask
         {
             FileName = info.Name,
             LocalPath = info.FullName,
             RemotePath = string.IsNullOrEmpty(remoteDir) ? info.Name : $"{remoteDir.TrimEnd('/')}/{info.Name}",
             Direction = TransferDirection.Upload,
-            UseOfficialTransfer = device.IsPhone,
+            UseOfficialTransfer = official,
             DeviceId = device.Id,
             DeviceName = device.DisplayName,
             DeviceBaseUrl = device.BaseUrl,
@@ -92,7 +101,7 @@ public sealed class TransferManager : IAsyncDisposable
 
         // 2026-11-27 投放窗 0% 取证：把真正的目标地址写进日志，
         // 一眼能看出是不是又打到了手机的 ONet 端口（10152）。
-        _log.Info("Transfer", $"上传目标 {device.BaseUrl}，入队 {task.FileName}（{info.Length} B）");
+        _log.Info("Transfer", $"上传目标 {device.BaseUrl}，官方通道={official}，入队 {task.FileName}（{info.Length} B）");
         return task;
     }
 

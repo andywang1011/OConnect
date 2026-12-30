@@ -246,6 +246,8 @@ public sealed class AppHost : IAsyncDisposable
 
         Transfers.OfficialUploadHandler = RunOfficialUploadAsync;
         Transfers.OfficialDownloadHandler = RunOfficialDownloadAsync;
+        Transfers.IsOfficialTransferDevice = ip =>
+            DataBus.HasActivePeer && PeerAddress.Same(DataBus.PeerIp, ip);
         PhoneTransfer.EndpointAnnounced += StartPhoneReceive;
 
         ClipboardSync = new ClipboardSyncService(Log, Lan, Onet, DataBus, Settings);
@@ -1828,6 +1830,15 @@ public sealed class AppHost : IAsyncDisposable
                         State = DeviceState.Online,
                         LastSeen = DateTimeOffset.Now,
                     });
+                }
+                else if (!device.IsPhone)
+                {
+                    // 手动添加的设备只有 IP:端口，厂商/系统为空 ⇒ IsPhone=false。
+                    // 10152/46999 已认证出手机会话时补齐身份，否则上传会落到
+                    // 不存在的局域网 HTTP 分支，快速发送也认不出这台手机。
+                    device.Manufacturer = "OPPO";
+                    device.OsVersion = "Android";
+                    device.ServiceType = "scp.device";
                 }
 
                 var previous = Devices.All.FirstOrDefault(d => d.IsConnected);
