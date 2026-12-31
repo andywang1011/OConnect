@@ -512,3 +512,6 @@ data/
 
 # ── 内部资料（不公开） ──
 docs-private/
+.workbuddy/
+
+
