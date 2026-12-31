@@ -188,6 +188,8 @@ public sealed class AppHost : IAsyncDisposable
             OutboundDeviceApproval = ApproveOutboundDeviceAsync,
             // 无感连接按信任状态动态选 linkType：首次/未信任 WLAN 让手机确认，已信任 USB(3) 免弹。
             OutboundLinkTypeResolver = ResolveOutboundLinkType,
+            // 手动点「连接」也要用手机真实 PDID 作 KSC 键，不能用 manual-<IP>-<Port> 的库内 Id。
+            ResolvePeerDeviceId = ResolveTrustedDeviceId,
         };
         Settings.Changed += (_, _) => ApplyConnectionModeSetting();
 

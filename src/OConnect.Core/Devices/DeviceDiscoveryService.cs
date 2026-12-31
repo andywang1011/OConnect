@@ -91,6 +91,13 @@ public sealed class DeviceDiscoveryService : IAsyncDisposable
     /// </summary>
     public Func<string, string?, int>? OutboundLinkTypeResolver { get; set; }
 
+    /// <summary>
+    /// 把设备库 Id 解析为对端真实 PDID（12 位 hex）：参数 (address, deviceId)，解析不到返回 null。
+    /// 主动拨号必须拿真实 PDID 作 KSC 键：若把 manual-&lt;IP&gt;-&lt;Port&gt; 当对端 Id 传下去，
+    /// SyncSecure 会按伪造键存 KSC，而手机 AF 认证按真实 PDID 查库命中旧 KSC，Rc 校验必失败（AUTH_KSC_ERROR）。
+    /// </summary>
+    public Func<string, string?, string?>? ResolvePeerDeviceId { get; set; }
+
     /// <summary>同一时刻只拨一条（10152 上一条就够，多了手机侧会互相顶）。</summary>
     private int _connecting;
 
@@ -200,7 +207,11 @@ public sealed class DeviceDiscoveryService : IAsyncDisposable
         DeviceInfo? device = null;
         foreach (var candidate in _store.All)
         {
-            if (!candidate.IsPhone || candidate.Port <= 0 || string.IsNullOrEmpty(candidate.Address))
+            // 手动添加的手机在首次配对前没有厂商/系统字段，IsPhone 仍为 false；
+            // 手动通道的记录也必须允许由「连接」按钮发起拨号。
+            if ((!candidate.IsPhone && candidate.Channel != DeviceChannel.Manual)
+                || candidate.Port <= 0
+                || string.IsNullOrEmpty(candidate.Address))
             {
                 continue;
             }
@@ -226,9 +237,25 @@ public sealed class DeviceDiscoveryService : IAsyncDisposable
         _nextConnectAt.TryRemove(device.Address, out _);
 
         // 手机固定拨 ONet 控制口 10152；手动记录里保存的可能是 PC 的 LanPort（47600）。
-        var dialPort = device.IsPhone ? OnetChannel.DefaultPort : device.Port;
+        var dialPort = device.IsPhone || device.Channel == DeviceChannel.Manual
+            ? OnetChannel.DefaultPort
+            : device.Port;
         _log.Info("Discovery", $"立刻重拨 {device.Address}:{dialPort}（{reason ?? "会话重建"}）");
-        KickAutoConnect(device.Address, dialPort, device.Id, reason ?? "会话重建", manual: true);
+
+        // KSC 必须以手机真实 PDID 为键；manual-<IP>-<Port> 只是本地设备库 Id，
+        // 传下去会让 SyncSecure 与 AF 认证用两条不同 KSC，断开后重连必报 AUTH_KSC_ERROR。
+        string? peerDeviceId = null;
+        try
+        {
+            peerDeviceId = ResolvePeerDeviceId?.Invoke(device.Address, device.Id);
+        }
+        catch (Exception ex)
+        {
+            _log.Debug("Discovery", $"解析手动连接对端 PDID 异常（{device.Address}），按无 ID 拨号：{ex.GetType().Name}: {ex.Message}");
+        }
+
+        _log.Debug("Discovery", $"手动连接对端 PDID：{(peerDeviceId is null ? "未命中，按无 ID 拨号" : "已命中真实 PDID")}");
+        KickAutoConnect(device.Address, dialPort, peerDeviceId, reason ?? "会话重建", manual: true);
     }
 
     private MdnsListener? _mdns;
@@ -970,10 +997,12 @@ public sealed class DeviceDiscoveryService : IAsyncDisposable
                 }
             }
 
-            // 首次连接确认：
+            // 首次连接确认只管自动拨号：
             // - 自动拨号此前已由 TrustedPeerCheck 拦住未信任设备，到这里必然已信任，回调直接放行；
-            // - 手动连接（用户点设备/输入 IP）未信任时弹电脑端首次确认，允许并记住后写入信任。
-            if (OutboundDeviceApproval is { } approval)
+            // - 手动连接（用户点设备/输入 IP）本身就是授权，且手动记录没有 8~32 位十六进制 PDID，
+            //   ApproveOutboundDeviceAsync 会因 ResolveTrustedDeviceId 返回 null 静默拒绝拨号。
+            //   手动路径放行到手机 accept，首次确认与信任写入仍由 InteractAccepted 回调负责。
+            if (!manual && OutboundDeviceApproval is { } approval)
             {
                 bool allowed;
                 try

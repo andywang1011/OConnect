@@ -2106,11 +2106,17 @@ public sealed class OShareTransferClient
         _log.Info("Transfer",
             $"已发 serverstart：ip={localIp} port={server.Port}（等手机回连 wss://{localIp}:{server.Port}/websocket）");
 
-        await server.WaitForWebSocketAsync(TimeSpan.FromSeconds(20), ct).ConfigureAwait(false);
+        await server.WaitForWebSocketAsync(TimeSpan.FromSeconds(40), ct).ConfigureAwait(false);
 
         var completion = job.Completion.Task;
-        var deadline = DateTime.UtcNow.AddMinutes(2);
+        // 大文件不能套固定 2 分钟：只要 SentBytes 仍在增长就继续等。
+        // 双超时：全局上限兜底防无限挂起 + 进度停滞判定及时抓僵死连接。
+        // 全局上限按 0.5 MB/s 的工程估算值随文件大小推算，夹在 10~60 分钟（非手机端协议约束）。
+        var maxMinutes = Math.Clamp(Math.Ceiling(job.TotalSize / (0.5 * 1024 * 1024) / 60), 10.0, 60.0);
+        var deadline = DateTime.UtcNow.AddMinutes(maxMinutes);
+        var stallTimeout = TimeSpan.FromSeconds(120);
         long lastReported = -1;
+        var lastProgressUtc = DateTime.UtcNow;
         try
         {
             while (!completion.IsCompleted && DateTime.UtcNow < deadline)
@@ -2120,7 +2126,16 @@ public sealed class OShareTransferClient
                 if (transferred != lastReported)
                 {
                     lastReported = transferred;
+                    lastProgressUtc = DateTime.UtcNow;
                     onProgress(transferred, job.TotalSize);
+                }
+
+                if (DateTime.UtcNow - lastProgressUtc >= stallTimeout)
+                {
+                    throw new InvalidOperationException(
+                        $"上传已停滞 {stallTimeout.TotalSeconds:0} 秒（taskId={taskId}，" +
+                        $"已发 {transferred}/{job.TotalSize} 字节）。" +
+                        "若是文件已到手机但界面停在 0%，重点看 WS 是否收到 action:*:status");
                 }
 
                 await Task.WhenAny(completion, Task.Delay(500, ct)).ConfigureAwait(false);
@@ -2130,7 +2145,7 @@ public sealed class OShareTransferClient
             if (!completion.IsCompleted)
             {
                 throw new InvalidOperationException(
-                    $"手机没有在 2 分钟内确认上传完成（taskId={taskId}，" +
+                    $"手机没有在 {maxMinutes:0} 分钟内确认上传完成（taskId={taskId}，" +
                     $"已发 {job.Files.Sum(f => f.SentBytes)}/{job.TotalSize} 字节）。" +
                     "若是文件已到手机但界面停在 0%，重点看 WS 是否收到 action:*:status");
             }

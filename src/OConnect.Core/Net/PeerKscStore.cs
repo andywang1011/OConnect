@@ -236,8 +236,17 @@ public sealed class PeerKscStore
                 return;
             }
 
+            var droppedLegacyManualKeys = false;
             foreach (var entry in list)
             {
+                // 旧版手动连接把 manual-<IP>-<Port> 当对端 Id 存过 KSC，手机 AF 认证永远查不到这条，
+                // 反而挡在真实 PDID 前面造成 Rc 校验失败；加载时一次性剔除并回写清理结果。
+                if (entry.DeviceId?.StartsWith("MANUAL-", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    droppedLegacyManualKeys = true;
+                    continue;
+                }
+
                 if (!string.IsNullOrWhiteSpace(entry.DeviceId) && IsUsable(entry))
                 {
                     // 旧版本文件里没有 confirmedAt：这些记录都是当年真实跑通过的老对端，
@@ -254,7 +263,7 @@ public sealed class PeerKscStore
                 }
             }
 
-            if (migratedFromPlaintext && _peers.Count > 0)
+            if (migratedFromPlaintext || droppedLegacyManualKeys)
             {
                 Save();
             }

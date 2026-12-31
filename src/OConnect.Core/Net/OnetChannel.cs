@@ -1814,7 +1814,7 @@ public sealed class OnetChannel : IDisposable
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(4));
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
             await client.ConnectAsync(address, port, timeout.Token).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -2007,15 +2007,16 @@ public sealed class OnetChannel : IDisposable
                         {
                             using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
                             // 手机侧 interact 授权弹窗的超时是 20s（见 sg/g0.java 的 m10.n2.c(20000L, ...)），
-                            // 原来 12s 就断开会在手机回 accept/reject 之前提前放弃，永远拿不到明确应答。
-                            idle.CancelAfter(TimeSpan.FromSeconds(25));
+                            // 原来 12s 就断开会在手机回 accept/reject 之前提前放弃，永远拿不到明确应答；
+                            // 25s 已覆盖弹窗，放宽到 40s 再留出跨网段握手延迟余量。
+                            idle.CancelAfter(TimeSpan.FromSeconds(40));
                             try
                             {
                                 read = await stream!.ReadAsync(buffer.AsMemory(), idle.Token).ConfigureAwait(false);
                             }
                             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                             {
-                                _log.Warn("ONet", $"主动连接 {peer} 已 25s 没有收到任何帧 —— 断开重试");
+                                _log.Warn("ONet", $"主动连接 {peer} 已 40s 没有收到任何帧 —— 断开重试");
                                 // 通知 discovery 计一次真实失败（ConnectPeerAsync 已返回 true，
                                 // 否则 _connectFails 永远不涨、退避永远从 5s 起步 = 无限重试循环）。
                                 //
